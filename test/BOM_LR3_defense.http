@@ -1,0 +1,304 @@
+
+# 21 запрос, 4 раздела.
+@bom = http://127.0.0.1:5001
+
+
+### 01. Получение типового изделия и состава параметров конфигурации
+# Раздел 1. Настройка типовых изделий и описание параметров конфигурации
+# Цель: Демонстрация исходных данных: состав, типы, обязательность и диапазоны параметров.
+# Ожидаемый результат: 200 OK; шаблон №8 «Автомобиль Стандарт», 8 параметров конфигурации.
+GET {{bom}}/api/configurator/templates
+
+### 02. Назначение существующему изделию роли типового изделия с конфигуратором
+# Цель: Изделие №10 «Автомобиль Комфорт» становится шаблоном без создания новой строки в products.
+# Ожидаемый результат: 200 OK; role=CONFIGURABLE_TEMPLATE, template_product_id=10.
+POST {{bom}}/api/configurator/templates/10/enable
+Content-Type: application/json
+
+{}
+
+### 03. Создание нового параметра конфигурации изделия
+# Цель: Расширение справочника параметров без изменения структуры БД.
+# Ожидаемый результат: 201 Created.
+# @name airbagParam
+POST {{bom}}/api/configurator/parameters
+Content-Type: application/json
+
+{
+  "code": "LR3_SEAT_BELTS",
+  "name": "Количество ремней безопасности",
+  "data_type": "INTEGER",
+  "unit_id": 1,
+  "description": "Количество ремней безопасности в салоне автомобиля"
+}
+
+### 04. Включение параметра «Количество мест» в состав шаблона
+# Цель: Повторно используем существующий параметр SEATS (ID 7).
+# Ожидаемый результат: 201 Created; template_parameter содержит связь с шаблоном №10.
+POST {{bom}}/api/configurator/templates/10/parameters
+Content-Type: application/json
+
+{
+  "parameter_id": 7,
+  "is_required": true,
+  "min_value": 2,
+  "max_value": 9,
+  "display_order": 1
+}
+
+### 05. Включение параметра «Количество дверей» в состав шаблона
+# Цель: Повторно используем существующий параметр DOORS (ID 6).
+# Ожидаемый результат: 201 Created; template_parameter содержит связь с шаблоном №10.
+POST {{bom}}/api/configurator/templates/10/parameters
+Content-Type: application/json
+
+{
+  "parameter_id": 6,
+  "is_required": true,
+  "min_value": 2,
+  "max_value": 5,
+  "display_order": 2
+}
+
+### 06. Включение нового параметра «Количество подушек безопасности» в состав шаблона
+# Цель: Связываем новый параметр со шаблоном №10; диапазон 0–12 не заменяет сложное ограничение.
+# Ожидаемый результат: 201 Created; template_parameter содержит связь с шаблоном №10.
+POST {{bom}}/api/configurator/templates/10/parameters
+Content-Type: application/json
+
+{
+  "parameter_id": {{airbagParam.response.body.$.parameter.id_parameter}},
+  "is_required": true,
+  "min_value": 0,
+  "max_value": 12,
+  "display_order": 3
+}
+
+### 07. Создание предикативной функции с формальными аргументами
+# Раздел 2. Описание и повторное использование функций ограничений
+# Цель: Функция условного минимума: condition ⇒ (value >= minimum). Описывается во время исполнения приложения, без изменений Python-кода.
+# Ожидаемый результат: 201 Created; function с result_type=BOOLEAN и тремя формальными аргументами.
+# @name minimumFunction
+POST {{bom}}/api/configurator/functions
+Content-Type: application/json
+
+{
+  "code": "LR3_MIN_IF",
+  "name": "Условный минимум",
+  "arguments": [
+    {
+      "name": "condition",
+      "data_type": "BOOLEAN",
+      "position": 1
+    },
+    {
+      "name": "value",
+      "data_type": "NUMBER",
+      "position": 2
+    },
+    {
+      "name": "minimum",
+      "data_type": "NUMBER",
+      "position": 3
+    }
+  ],
+  "expression": {
+    "op": "implies",
+    "args": [
+      {
+        "arg": "condition"
+      },
+      {
+        "op": "ge",
+        "args": [
+          {
+            "arg": "value"
+          },
+          {
+            "arg": "minimum"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+### 08. Создание ограничения на количество дверей
+# Цель: Фактические аргументы: выражение SEATS > 5, параметр DOORS и константа 4.
+# Ожидаемый результат: 201 Created; constraint с вызовом LR3_MIN_IF.
+POST {{bom}}/api/configurator/templates/10/constraints
+Content-Type: application/json
+
+{
+  "function_id": {{minimumFunction.response.body.$.function.id_function}},
+  "call_name": "LR3_MANY_SEATS_DOORS",
+  "actual_arguments": {
+    "condition": {
+      "expression": {
+        "op": "gt",
+        "args": [
+          {
+            "parameter": "SEATS"
+          },
+          {
+            "const": 5
+          }
+        ]
+      }
+    },
+    "value": {
+      "parameter": "DOORS"
+    },
+    "minimum": {
+      "constant": 4
+    }
+  },
+  "description": "При количестве мест более 5 необходимо не менее 4 дверей.",
+  "error_message": "При количестве мест более 5 необходимо не менее 4 дверей."
+}
+
+### 10. Вывод ограничений шаблона с фактическими аргументами функций
+# Цель: Подтверждаем, что функции и подстановки сохранены в БД.
+# Ожидаемый результат: 200 OK; два ограничения, два вызова одной функции с разными фактическими аргументами.
+GET {{bom}}/api/configurator/templates/10/constraints
+
+### 11. Создание варианта исполнения с допустимыми значениями параметров
+# @name newVariant
+POST {{bom}}/api/configurator/templates/10/variants
+Content-Type: application/json
+
+{
+  "name": "Автомобиль Комфорт — семиместный (ЛР3)",
+  "values": {
+    "SEATS": 7,
+    "DOORS": 5,
+    "LR3_SEAT_BELTS": 7
+  }
+}
+### 12. Отклонение варианта при нарушении динамического предикативного ограничения
+# Цель: 2 подушки входят в общий диапазон 0–12, но нарушают новое условие SEATS > 5 ⇒ AIRBAGS >= 6.
+# Ожидаемый результат: 422; valid=false, ошибка CONSTRAINT о количестве подушек; вариант не сохраняется.
+POST {{bom}}/api/configurator/templates/10/variants
+Content-Type: application/json
+
+{
+  "name": "ЛР3 — недопустимое количество подушек",
+  "values": {
+    "SEATS": 7,
+    "DOORS": 5,
+    "LR3_AIRBAGS": 2
+  }
+}
+
+### 13. Отклонение варианта с недопустимым значением перечисления
+# Цель: Используем существующий шаблон №8; UNKNOWN отсутствует в FUEL_TYPE.
+# Ожидаемый результат: 400 Bad Request; сообщение о допустимых значениях типа топлива.
+POST {{bom}}/api/configurator/templates/8/variants
+Content-Type: application/json
+
+{
+  "name": "ЛР3 — неизвестный тип топлива",
+  "values": {
+    "FUEL": "UNKNOWN",
+    "ENGINE_VOLUME": 1.6,
+    "ENGINE_POWER": 150,
+    "TRANSMISSION": "AUTOMATIC",
+    "DRIVE": "FRONT",
+    "DOORS": 4,
+    "SEATS": 5,
+    "FUEL_CONSUMPTION": 7.5
+  }
+}
+
+### 14. Отклонение варианта при нарушении арифметического ограничения
+# Цель: Для 6 мест и 2 дверей отношение SEATS / DOORS = 3 превышает 2,5; дополнительно при SEATS > 5 нужно минимум 4 двери.
+# Ожидаемый результат: 422; valid=false, нарушения ограничений №10 и №11.
+POST {{bom}}/api/configurator/templates/8/variants
+Content-Type: application/json
+
+{
+  "name": "ЛР3 — недопустимое соотношение мест и дверей",
+  "values": {
+    "FUEL": "PETROL",
+    "ENGINE_VOLUME": 1.6,
+    "ENGINE_POWER": 150,
+    "TRANSMISSION": "AUTOMATIC",
+    "DRIVE": "FRONT",
+    "DOORS": 2,
+    "SEATS": 6,
+    "FUEL_CONSUMPTION": 7.5
+  }
+}
+
+### 15. Регистрация нового заказа на изделия
+# Раздел 4. Формирование, редактирование и вывод состава заказа
+# Цель: Используем существующих заказчика №1 и поставщика №2; состав заказа пока пуст.
+# Ожидаемый результат: 201 Created; order.status=DRAFT, order.total_cost=0.
+# @name newOrder
+POST {{bom}}/api/orders
+Content-Type: application/json
+
+{
+  "customer_id": 1,
+  "supplier_id": 2,
+  "contact_person": "Анна Смирнова",
+  "order_date": "2026-12-01",
+  "planned_delivery_date": "2026-12-20",
+  "delivery_address": "Санкт-Петербург",
+  "comment": "Демонстрационный заказ для отчёта ЛР3"
+}
+
+### 16. Проверка запрета включения типового изделия в заказ
+# Цель: Шаблон №8 не является конкретным вариантом; состав заказа не изменяется.
+# Ожидаемый результат: 400 Bad Request; сообщение о необходимости создания варианта исполнения.
+POST {{bom}}/api/orders/{{newOrder.response.body.$.order.id_order}}/positions
+Content-Type: application/json
+
+{
+  "product_id": 8,
+  "quantity": 2
+}
+
+### 17. Добавление варианта исполнения в состав заказа
+# Цель: Включаем тот же вариант, который создан в тесте №11. Два автомобиля по 1 500 000 руб.
+# Ожидаемый результат: 201 Created; order_total=3000000; configuration содержит 3 характеристики.
+# @name carPosition
+POST {{bom}}/api/orders/{{newOrder.response.body.$.order.id_order}}/positions
+Content-Type: application/json
+
+{
+  "product_id": {{newVariant.response.body.$.variant.id_product}},
+  "quantity": 2
+}
+
+### 18. Добавление изделия без конфигуратора в состав заказа
+# Цель: Два детских кресла №7 по 8 000 руб.; демонстрация совместного заказа обычного изделия и варианта.
+# Ожидаемый результат: 201 Created; order_total=3016000.
+# @name seatPosition
+POST {{bom}}/api/orders/{{newOrder.response.body.$.order.id_order}}/positions
+Content-Type: application/json
+
+{
+  "product_id": 7,
+  "quantity": 2
+}
+
+### 19. Редактирование количества изделий и пересчёт стоимости заказа
+# Цель: Меняем количество автомобилей с двух до трёх; стоимость кресел остаётся 16 000 руб.
+# Ожидаемый результат: 200 OK; quantity=3, total_price=4500000, order_total=4516000.
+PATCH {{bom}}/api/orders/positions/{{carPosition.response.body.$.position.id_position}}
+Content-Type: application/json
+
+{
+  "quantity": 3
+}
+
+### 20. Вывод состава заказа с указанием конфигурации варианта исполнения
+# Цель: Основной итоговый результат: заказчик, поставщик, состав заказа, количество, цены и характеристики заказанного автомобиля.
+# Ожидаемый результат: 200 OK; positions: 2 записи; total_cost=4516000; у варианта заполнено configuration.
+GET {{bom}}/api/orders/{{newOrder.response.body.$.order.id_order}}
+
+### 21. Удаление позиции заказа и пересчёт его итоговой стоимости
+# Цель: Удаляется позиция с креслами, а не само изделие из справочника.
+# Ожидаемый результат: 200 OK; status=deleted, order_total=4500000.
+DELETE {{bom}}/api/orders/positions/{{seatPosition.response.body.$.position.id_position}}
