@@ -2,7 +2,40 @@ import React,{useState} from 'react';
 import {Button,Select,InputNumber,Input,Form,Space,Alert,Tag,Tree,App,Tabs,Modal,Card} from 'antd';
 import {B,C} from './api';
 import {useLoad,Load,Heading,fld,opt,useActions,DataTable,col,DynamicFields,Field,Details,Status,display,ComponentSummary} from './ui';
-function Validation({report}){return <div className="panel"><h2>Проверка совместимости</h2><Alert showIcon type={report.valid?'success':report.errors?.length?'error':'warning'} message={report.valid?'Конфигурация допустима':report.errors?.length?'Обнаружены нарушения':'Заполните обязательные позиции'}/>{report.errors?.map((e,i)=><p key={'e'+i} style={{color:'#bb1717',margin:'8px 0'}}>{e}</p>)}{report.pending?.map((e,i)=><p key={'p'+i} style={{margin:'8px 0'}}>{e}</p>)}{report.rules?.map(r=><div key={r.rule_id} style={{borderTop:'1px solid #eee',padding:'12px 0'}}><Space wrap><Status value={r.status}/><strong>{r.name}</strong></Space>{r.status==='FAIL'&&<p>{r.message}</p>}{Object.entries(r.arguments||{}).map(([k,a])=><div key={k} className="muted">{k}: {display(a.value)} {Object.keys(a.unit||{}).join(' ')} {a.product?' · '+a.product.name:''}</div>)}{r.computed&&<div>{r.computed.operands.join(' '+r.computed.operator+' ')}</div>}</div>)}</div>}
+const checkArgumentLabels={left:'Первое значение',right:'Второе значение',allowed:'Допустимые разъёмы',port:'Разъём устройства',value:'Проверяемое значение',minimum:'Минимум',maximum:'Максимум',condition:'Условие',consequence:'Следствие'};
+const checkValue=v=>{if(typeof v==='string'&&v.trim().startsWith('[')){try{return checkValue(JSON.parse(v))}catch{}}return Array.isArray(v)?v.map(checkValue).join(', '):display(v)};
+const checkOperators={eq:'=',ne:'≠',gt:'>',ge:'≥',lt:'<',le:'≤',in:'входит в список'};
+function checkConclusion(r){
+  const op=r.computed?.operator;
+  const labels={eq:['Значения совпадают','Значения не совпадают'],ne:['Значения различаются','Значения должны различаться'],gt:['Первое значение больше второго','Первое значение должно быть больше второго'],ge:['Первое значение не меньше второго','Первое значение должно быть не меньше второго'],lt:['Первое значение меньше второго','Первое значение должно быть меньше второго'],le:['Первое значение не превышает второе','Первое значение превышает допустимую границу'],in:['Значение входит в допустимый список','Значение отсутствует в допустимом списке']};
+  return labels[op]?.[r.status==='PASS'?0:1]||(r.status==='PASS'?'Условие выполнено':'Условие не выполнено');
+}
+function Validation({report}){
+  if(!report)return null;
+  const rules=report.rules||[];
+  const passed=rules.filter(r=>r.status==='PASS').length,notApplicable=rules.filter(r=>r.status==='NOT_APPLICABLE').length;
+  return <div className="panel"><h2>Проверка совместимости</h2>
+    <Alert showIcon type={report.valid?'success':report.errors?.length?'error':'warning'} message={report.valid?'Конфигурация допустима':report.errors?.length?'Обнаружены нарушения':'Заполните обязательные позиции'} description={`Успешных проверок: ${passed} из ${rules.length-notApplicable}. Не применяется: ${notApplicable}.`}/>
+    {report.errors?.map((e,i)=><p key={'e'+i} style={{color:'#bb1717',margin:'8px 0'}}>{e}</p>)}
+    {report.pending?.map((e,i)=><p key={'p'+i} style={{margin:'8px 0'}}>{e}</p>)}
+    {rules.map(r=><div key={r.rule_id} style={{borderTop:'1px solid #eee',padding:'16px 0',overflowWrap:'anywhere'}}>
+      <Space wrap><Status value={r.status}/><strong>{r.name}</strong></Space>
+      {r.status==='NOT_APPLICABLE'?<p className="muted" style={{margin:'6px 0 0'}}>Не все компоненты, необходимые для применения этого правила, выбраны.</p>:<>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap:8,marginTop:10}}>
+          {Object.entries(r.arguments||{}).map(([k,a])=><div key={k} style={{border:'1px solid #e5e5e5',borderRadius:6,padding:'9px 12px',minWidth:0}}>
+            <small className="muted">{checkArgumentLabels[k]||(a.source?.kind==='constant'?'Заданное значение':'Проверяемый параметр')}</small>
+            {a.product?.name&&<div>{a.product.name}</div>}
+            <strong>{checkValue(a.value)} {Object.entries(a.unit||{}).map(([u,p])=>p===1?u:u+'^'+p).join(' · ')}</strong>
+          </div>)}
+        </div>
+        {['PASS','FAIL'].includes(r.status)&&<div style={{marginTop:10,color:r.status==='PASS'?'#367519':'#bb1717'}}><strong>{checkConclusion(r)}</strong>{r.computed&&checkOperators[r.computed.operator]&&<div className="muted">Условие: {r.computed.operands.map(checkValue).join(' '+checkOperators[r.computed.operator]+' ')}</div>}</div>}
+        {r.status==='FAIL'&&r.message&&<p>{r.message}</p>}
+        {r.status==='ERROR'&&r.error&&<p>{r.error}</p>}
+        {r.status==='PENDING'&&<p className="muted">Для завершения проверки заполните недостающие данные.</p>}
+      </>}
+    </div>)}
+  </div>
+}
 function TreeView({tree}){const convert=(node,path='0')=>({key:path,title:<span>{node.name||node.designation||node.product?.name||'Изделие'} {node.quantity&&<Tag>{node.quantity} {node.unit}</Tag>}</span>,children:(node.children||[]).map((c,i)=>convert(c,path+'.'+i))});return tree?<Tree treeData={[convert(tree)]} defaultExpandAll/>:null}
 function Materials({rows}){return <DataTable rows={rows||[]} rowKey="product_id" columns={[col('Обозначение','designation'),col('Наименование','name'),col('Количество','quantity'),col('Единица','unit')]}/>}
 export function Builder(){const {message}=App.useApp(),templates=useLoad(()=>B('/api/lr4/templates')),drafts=useLoad(()=>B('/api/lr4/drafts')),[tid,T]=useState(null),[draft,D]=useState(null),[slot,S]=useState(null),[candidate,P]=useState(null),[qty,Q]=useState(1),[busy,U]=useState(false),[error,E]=useState(''),[result,R]=useState(null),[form]=Form.useForm(),detail=useLoad(()=>tid?B('/api/lr4/templates/'+tid):Promise.resolve(null),[tid]),candidates=useLoad(()=>tid&&slot?B('/api/lr4/templates/'+tid+'/slots/'+encodeURIComponent(slot.code)+'/candidates'):Promise.resolve({components:[]}),[tid,slot?.code]);const action=async(fn,cb=D)=>{U(true);E('');try{const r=await fn();cb(r)}catch(e){E(e.message);if(e.data?.validation)D(o=>({...o,validation:e.data.validation}))}finally{U(false)}};const selectTemplate=v=>{T(v);D(null);S(null);P(null);R(null);form.resetFields()};return <><Heading title="Конструктор изделий" description="Подбор комплектующих и проверка совместимости"/><div className="panel"><Space wrap><Load state={templates}>{r=><Select placeholder="Выберите шаблон" options={opt(r.templates,'id_product','name')} value={tid} onChange={selectTemplate} style={{width:300}}/>}</Load><Button type="primary" disabled={!tid||busy} onClick={()=>action(()=>B('/api/lr4/templates/'+tid+'/drafts','POST',{}),r=>{D(r);R(null);drafts.refresh()})}>Создать черновик</Button><Load state={drafts}>{r=><Select placeholder="Продолжить черновик" style={{width:230}} options={r.drafts.filter(x=>!x.variant_id).map(x=>({value:x.id,label:'Черновик №'+x.id}))} onChange={id=>action(()=>B('/api/lr4/drafts/'+id),r=>{selectTemplate(r.template_id);D(r);form.setFieldsValue({...r.values?.legacy_values,...r.values?.attributes})})}/>}</Load></Space></div>{error&&<Alert className="error" showIcon type="error" message={error}/>}
