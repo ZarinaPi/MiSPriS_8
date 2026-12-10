@@ -105,6 +105,10 @@ def update_component(pid):
     card=get(ComponentCard,pid)
     if role(pid)=='CONFIGURATION_VARIANT': raise ValueError('Характеристики сохранённого варианта неизменяемы через LR4')
     d=data(); validate_values(d.get('values'),descriptors(card.product.classifier_class_id,{}))
+    if 'price' in d:
+        price=number(d['price'])
+        if price<0 or price>9999999999: raise ValueError('Недопустимая цена')
+        card.product.price=price
     card.values=d['values']; result=card_json(card,{}); db.session.commit(); return jsonify(result)
 
 @bp.get('/components')
