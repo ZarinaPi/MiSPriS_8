@@ -12,6 +12,9 @@ services:
 
     container_name: drivehub-classifier
 
+    environment:
+      BOM_BASE_URL: http://bom:5001
+
     ports:
       - "5000:5000"
 
@@ -49,6 +52,9 @@ services:
       dockerfile: bom/Dockerfile
 
     container_name: drivehub-bom
+
+    environment:
+      CLASSIFIER_BASE_URL: http://classifier:5000
 
     ports:
       - "5001:5001"

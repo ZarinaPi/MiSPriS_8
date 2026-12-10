@@ -1,16 +1,20 @@
-# React + Vite
+# DriveHub — интерфейс курсовой работы
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Запустите оба Flask-сервиса согласно README_LOCAL.md (или `docker compose up --build` из корня). Затем:
 
-Currently, two official plugins are available:
+```bash
+cd classifier/frontend
+npm ci
+npm run dev
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Откройте http://localhost:5173. Для сборки: `npm run build`.
 
-## React Compiler
+Демонстрационные учётные записи (логин / пароль):
+- Администратор: admin / admin123
+- Конструктор: designer / designer123
+- Менеджер по заказам: manager / manager123
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Это клиентская имитация входа и разграничения интерфейса, не серверная защита API. Использовать только локально с учебными данными. Регистрация и изменения схемы БД не требуются.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Адреса API по умолчанию: http://127.0.0.1:5000 и http://127.0.0.1:5001. Их можно переопределить через VITE_CLASSIFIER_URL и VITE_BOM_URL в .env.local.

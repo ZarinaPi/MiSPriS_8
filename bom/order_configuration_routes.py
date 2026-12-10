@@ -823,3 +823,13 @@ def decide_order(order_id):
         return jsonify({"order": order.to_dict()})
     except LookupError as exc: return _fail(str(exc), 404)
     except ValueError as exc: return _fail(str(exc))
+
+# Read-only collections for the coursework UI.
+@orders_config_bp.get("/api/orders")
+def list_orders():
+    return jsonify(orders=[item.to_dict() for item in CustomerOrder.query.order_by(CustomerOrder.id_order.desc()).all()])
+
+
+@orders_config_bp.get("/api/configurator/functions")
+def list_constraint_functions():
+    return jsonify(functions=[item.to_dict() for item in ConstraintFunction.query.order_by(ConstraintFunction.id_function).all()])

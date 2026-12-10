@@ -553,7 +553,7 @@ GET {{bom}}/api/lr4/drafts/{{draft.response.body.$.id}}
 # Возвращаются variant, tree, materials.
 # @name variant
 
-POST {{bom}}/api/lr4/drafts/2/finalize
+POST {{bom}}/api/lr4/drafts/{{draft.response.body.$.id}}/finalize
 Content-Type: application/json
 
 {

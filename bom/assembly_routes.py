@@ -278,3 +278,11 @@ def variant(pid):
     snap=get(AssemblySnapshot,pid); q=number(request.args.get('quantity','1'))
     if q<=0: raise ValueError('Количество должно быть положительным')
     return jsonify(product=get(Product,pid).to_dict(),template_id=snap.template_id,selections=snap.selections,tree=snap.tree,materials=documents(snap.tree,q),validation=snap.report)
+
+@bp.get('/drafts')
+def list_drafts():
+    return jsonify(drafts=[dict(id=d.id,template_id=d.template_id,variant_id=d.variant_id) for d in AssemblyDraft.query.order_by(AssemblyDraft.id.desc())])
+
+@bp.get('/variants')
+def list_variants():
+    return jsonify(variants=[get(Product,s.product_id).to_dict() for s in AssemblySnapshot.query.order_by(AssemblySnapshot.product_id.desc())])

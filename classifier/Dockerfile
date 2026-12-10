@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 COPY classifier/app.py ./
 COPY classifier/config.py ./
 COPY classifier/database.py ./
+COPY classifier/bom_client.py ./
 
 # Копируем модели
 COPY classifier/models/ ./models/

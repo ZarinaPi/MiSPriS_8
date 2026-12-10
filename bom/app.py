@@ -73,7 +73,7 @@ if __name__ == "__main__":
 
     print("BOM + маршрутные технологии запущены на http://127.0.0.1:5001")
     app.run(
-    host="127.0.0.1",
+    host="0.0.0.0",
     debug=False,
     threaded=True,
     port=5001
