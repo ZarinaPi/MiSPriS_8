@@ -150,7 +150,7 @@ def template(tid):
     t=get(AssemblyTemplate,tid); cache={}
     return jsonify(template=t.product.to_dict(),schema=schema(t.product.classifier_class_id,cache),
                    slots=[s.to_dict() for s in slots(tid).values()],rules=[r.to_dict() for r in AssemblyRule.query.filter_by(template_id=tid)],
-                   legacy_parameters=[p.to_dict() for p in _template_parameter_map(tid).values()])
+                   legacy_parameters=[{**p.to_dict(), "allowed_values": [v.to_dict() for v in p.parameter.enumeration.values] if p.parameter.enumeration else None} for p in _template_parameter_map(tid).values()])
 
 @bp.post('/templates/<int:tid>/slots')
 def add_slot(tid):
