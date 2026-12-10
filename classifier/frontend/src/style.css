@@ -9,3 +9,22 @@
 .component-properties dt,.component-properties dd{margin:0;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4}
 .component-properties dt{color:#686b63}.component-properties dd{text-align:right;font-weight:500;color:#1c1d17}
 .builder>.panel{min-width:0}
+
+
+/* Consistent spacing between action controls and tables. */
+.ant-btn + .ant-table-wrapper,
+.ant-space + .ant-table-wrapper,
+.ant-flex + .ant-table-wrapper {
+  margin-top: 12px;
+}
+.template-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.template-toolbar h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.template-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.template-actions:empty { display: none; }
