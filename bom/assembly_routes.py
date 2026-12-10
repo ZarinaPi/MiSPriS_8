@@ -160,14 +160,58 @@ def template(tid):
                    slots=[s.to_dict() for s in slots(tid).values()],rules=[r.to_dict() for r in AssemblyRule.query.filter_by(template_id=tid)],
                    legacy_parameters=[{**p.to_dict(), "allowed_values": [v.to_dict() for v in p.parameter.enumeration.values] if p.parameter.enumeration else None} for p in _template_parameter_map(tid).values()])
 
+@bp.patch('/templates/<int:tid>')
+def update_template(tid):
+    p=get(AssemblyTemplate,tid).product
+    d=data()
+    if set(d)-{'name','designation','price'}:
+        raise ValueError('Можно изменить название, обозначение и цену шаблона')
+    if 'name' in d: p.name=text(d,'name')
+    if 'designation' in d: p.designation=text(d,'designation',100)
+    if 'price' in d:
+        price=number(d['price'])
+        if price<0 or price>9999999999: raise ValueError('Недопустимая цена')
+        p.price=price
+    db.session.commit()
+    return jsonify(template=p.to_dict())
+
+
+def slot_fields(d):
+    cid=ident(d.get('class_id')); schema(cid,{})
+    u=get(Unit,ident(d.get('unit_id')))
+    low=number(d.get('min_quantity',1)); high=number(d.get('max_quantity',low))
+    required=d.get('required',True)
+    if type(required) is not bool or low<=0 or high<low or high>99999999 or (u.short_name=='шт' and (low%1 or high%1)) or low.as_tuple().exponent < -4 or high.as_tuple().exponent < -4:
+        raise ValueError('Недопустимые границы количества')
+    return dict(name=text(d,'name'),class_id=cid,required=required,min_quantity=low,max_quantity=high,unit_id=u.id_ei)
+
+
 @bp.post('/templates/<int:tid>/slots')
 def add_slot(tid):
-    get(AssemblyTemplate,tid); d=data(); cid=ident(d.get('class_id')); schema(cid,{})
-    u=get(Unit,ident(d.get('unit_id'))); low=number(d.get('min_quantity',1)); high=number(d.get('max_quantity',low))
-    required=d.get('required',True)
-    if type(required) is not bool or low<=0 or high<low or high>99999999 or (u.short_name=='шт' and (low%1 or high%1)) or low.as_tuple().exponent < -4 or high.as_tuple().exponent < -4: raise ValueError('Недопустимые границы количества')
-    s=AssemblySlot(template_id=tid,code=text(d,'code',60),name=text(d,'name'),class_id=cid,required=required,min_quantity=low,max_quantity=high,unit_id=u.id_ei)
+    get(AssemblyTemplate,tid); d=data()
+    s=AssemblySlot(template_id=tid,code=text(d,'code',60),**slot_fields(d))
     db.session.add(s); db.session.commit(); return jsonify(slot=s.to_dict()),201
+
+@bp.patch('/templates/<int:tid>/slots/<int:sid>')
+def update_slot(tid,sid):
+    t=get(AssemblyTemplate,tid); s=get(AssemblySlot,sid); d=data()
+    if s.template_id!=tid: raise LookupError('Позиция другого шаблона')
+    if set(d)-{'name','class_id','required','min_quantity','max_quantity','unit_id','code'} or d.get('code',s.code)!=s.code:
+        raise ValueError('Код существующей позиции изменять нельзя')
+    merged={**s.to_dict(),**d}
+    for key,value in slot_fields(merged).items(): setattr(s,key,value)
+    db.session.flush()
+    ss=slots(tid)
+    for rule in AssemblyRule.query.filter_by(template_id=tid):
+        bindings={a.argument_name:json.loads(a.source_json) for a in rule.call.actual_arguments}
+        try:
+            validate_binding(rule.call.function,bindings,t.product,ss,{},rule.applies_when)
+        except ValueError as exc:
+            raise ValueError(f'Изменение нарушает правило «{rule.name}»: {exc}') from exc
+    db.session.refresh(s)
+    db.session.commit()
+    return jsonify(slot=s.to_dict())
+
 
 @bp.get('/templates/<int:tid>/slots/<string:code>/candidates')
 def candidates(tid,code):
@@ -190,6 +234,27 @@ def add_rule(tid):
     for arg,src in bindings.items(): db.session.add(FunctionActualArgument(call_id=call.id_call,argument_name=arg,source_json=json.dumps(src,ensure_ascii=False)))
     rule=AssemblyRule(template_id=tid,call_id=call.id_call,name=name,message=message,applies_when=applies)
     db.session.add(rule); db.session.commit(); return jsonify(rule=rule.to_dict()),201
+
+@bp.patch('/templates/<int:tid>/rules/<int:rid>')
+def update_rule(tid,rid):
+    t=get(AssemblyTemplate,tid); rule=get(AssemblyRule,rid); d=data()
+    if rule.template_id!=tid: raise LookupError('Правило другого шаблона')
+    call=rule.call
+    f=get(ConstraintFunction,ident(d.get('function_id',call.function_id)))
+    bindings=d.get('bindings',{a.argument_name:json.loads(a.source_json) for a in call.actual_arguments})
+    applies=d.get('applies_when',rule.applies_when)
+    validate_binding(f,bindings,t.product,slots(tid),{},applies)
+    name=text({'name':d.get('name',rule.name)},'name')
+    message=text({'message':d.get('message',rule.message)},'message',500)
+    rule.name=name; rule.message=message; rule.applies_when=applies
+    call.name=name[:120]; call.function=f
+    call.actual_arguments.clear()
+    db.session.flush()
+    for arg,src in bindings.items():
+        call.actual_arguments.append(FunctionActualArgument(argument_name=arg,source_json=json.dumps(src,ensure_ascii=False)))
+    db.session.commit()
+    return jsonify(rule=rule.to_dict())
+
 
 @bp.delete('/templates/<int:tid>/rules/<int:rid>')
 def delete_rule(tid,rid):
