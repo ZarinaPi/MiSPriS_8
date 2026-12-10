@@ -697,29 +697,81 @@ def evaluate_order_position_technology(position_id):
         position = db.session.get(OrderPosition, position_id)
         if not position:
             raise LookupError("Позиция заказа не найдена")
+        from .models.assembly import AssemblySnapshot
+        from .services.assembly_engine import documents
+
+        product = db.session.get(Product, position.product_id)
+        snapshot = db.session.get(AssemblySnapshot, position.product_id)
         role = ProductConfigurationRole.query.filter_by(
             product_id=position.product_id
         ).first()
-        route_product_id = (
-            role.template_product_id
-            if role and role.role == "CONFIGURATION_VARIANT"
-            else position.product_id
-        )
-        route = FIND_TM(route_product_id)
-        materials = SUM_MR(route_product_id, position.quantity)
-        labor = TR_TO(route_product_id, position.quantity)
-        cost = CALCULATE_TM_COST(route_product_id, position.quantity)
+        # Prefer an explicit route on the ordered product, then its linked ancestors.
+        candidate = product.id_product
+        seen = set()
+        route = FIND_TM(candidate)
+        while not route["positions"]:
+            seen.add(candidate)
+            current = db.session.get(Product, candidate)
+            parent = (role.template_product_id if candidate == product.id_product
+                      and role and role.role == "CONFIGURATION_VARIANT"
+                      else current.base_product_id)
+            if not parent or parent in seen:
+                break
+            candidate = parent
+            route = FIND_TM(candidate)
+        has_route = bool(route["positions"])
+        inherited = has_route and candidate != product.id_product
+        quantity = position.quantity
+        labor = TR_TO(candidate, quantity)
+        cost = CALCULATE_TM_COST(candidate, quantity)
+        materials = SUM_MR(candidate, quantity)
+        notes = []
+        if snapshot is not None:
+            rows = documents(snapshot.tree, quantity)
+            materials = dict(product_id=product.id_product, product_name=product.name,
+                             requested_quantity=str(quantity), materials=rows)
+            details, missing = [], []
+            material_cost = Decimal(0)
+            for row in rows:
+                component = db.session.get(Product, row["product_id"])
+                price = component.price if component else None
+                if price is None:
+                    missing.append(dict(product_id=row["product_id"], product_name=row["name"],
+                                        quantity=row["quantity"]))
+                    continue
+                amount = Decimal(row["quantity"]) * Decimal(str(price))
+                material_cost += amount
+                details.append(dict(product_id=row["product_id"], product_name=row["name"],
+                                    quantity=row["quantity"], unit_price=str(price), cost=str(amount)))
+            cost.update(product_id=product.id_product, product_name=product.name,
+                        material_cost=str(material_cost), material_details=details,
+                        unpriced_materials=missing)
+            notes.append("Материалы рассчитаны по сохранённой комплектации и текущим ценам справочника.")
+        elif inherited:
+            notes.append("Материалы рассчитаны по связанному базовому маршруту.")
+        if inherited:
+            notes.append("Трудоёмкость оценена по связанному базовому маршруту; отдельные операции выбранных компонентов не учтены.")
+        if not has_route:
+            notes.append("Технологический маршрут не задан. Трудоёмкость и полная себестоимость не определены.")
+            labor["total_labor_time"] = None
+            cost["labor_cost"] = None
+        complete = has_route and not cost["unpriced_materials"] and not cost["unpriced_labor"]
+        # An inherited route is an estimate, not a verified route for the configuration.
+        cost["calculation_complete"] = bool(complete and not inherited)
+        cost["total_cost"] = (str(Decimal(cost["material_cost"]) + Decimal(cost["labor_cost"]))
+                              if complete else None)
+        if not notes:
+            notes.append("Расчёт выполнен по технологическому маршруту изделия.")
         return jsonify({
             "order_position_id": position_id,
             "ordered_product_id": position.product_id,
-            "technology_product_id": route_product_id,
-            "quantity": position.quantity,
+            "technology_product_id": candidate if has_route else None,
+            "quantity": quantity,
             "route": route,
             "material_requirements": materials,
             "labor_requirements": labor,
             "technology_cost": cost,
-            "note": "Расчёт использует маршрут и BOM шаблона; опциональные "
-                    "компоненты пока не влияют на технологический расчёт.",
+            "note": " ".join(notes),
         })
     except LookupError as exc:
         return _fail(str(exc), 404)
