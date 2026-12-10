@@ -855,6 +855,25 @@ def submit_order(order_id):
     return jsonify({"status": "submitted", "order": order.to_dict()})
 
 
+@orders_config_bp.post("/api/orders/<int:order_id>/reopen")
+def reopen_order(order_id):
+    order = db.session.get(CustomerOrder, order_id)
+    if not order:
+        return _fail("Заказ не найден", 404)
+    if order.status != "REJECTED":
+        return _fail("На доработку можно вернуть только отклонённый заказ", 409)
+    # Preserve rejection history even if the manager later removes a position.
+    reasons = list(dict.fromkeys(p.comment.strip() for p in order.positions if p.comment and p.comment.strip()))
+    if reasons:
+        entry = "Причина предыдущего отклонения: " + "; ".join(reasons)
+        order.comment = ((order.comment or "") + "\n" + entry).strip()
+    order.status = "DRAFT"
+    for position in order.positions:
+        position.status = "DRAFT"
+    db.session.commit()
+    return jsonify({"status": "reopened", "order": order.to_dict()})
+
+
 @orders_config_bp.post("/api/orders/<int:order_id>/decision")
 def decide_order(order_id):
     try:
