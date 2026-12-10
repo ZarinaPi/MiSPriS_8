@@ -15,3 +15,13 @@ export const col=(title,dataIndex,render=display)=>({title,dataIndex,render});
 export function Details({value}){if(value==null)return null;if(Array.isArray(value))return value.length?<div>{value.map((v,i)=><div className="panel" key={i}><Details value={v}/></div>)}</div>:<span>Нет данных</span>;if(typeof value!=='object')return display(value);return <dl>{Object.entries(value).map(([k,v])=><div key={k} style={{padding:'6px 0',borderBottom:'1px solid #eee'}}><dt className="muted">{k}</dt><dd style={{margin:'4px 0 0'}}>{typeof v==='object'&&v!==null?<Details value={v}/>:display(v)}</dd></div>)}</dl>}
 export function Status({value}){return <Tag color={['PASS','APPROVED'].includes(value)?'green':['FAIL','ERROR','REJECTED'].includes(value)?'red':value==='PENDING'?'gold':undefined}>{({PASS:'Совместимо',FAIL:'Несовместимо',ERROR:'Ошибка',PENDING:'Ожидание',NOT_APPLICABLE:'Не применяется',DRAFT:'Черновик',SUBMITTED:'На согласовании',APPROVED:'Согласован',REJECTED:'Отклонён'})[value]||value}</Tag>}
 export function DynamicFields({params=[]}){return params.map(p=><Field key={p.code} field={{key:p.code,label:p.name+(p.unit?.short_name?' ('+p.unit.short_name+')':''),type:p.value_type==='boolean'?'boolean':['numeric','integer'].includes(p.value_type)?'number':'input',integer:p.value_type==='integer',min:p.min_value??undefined,max:p.max_value??undefined,required:p.is_required,options:p.allowed_values?.map(v=>({label:v,value:v})),multiple:p.value_type==='enum_set',extra:p.group||undefined}}/>)}
+
+export function ComponentSummary({item,limit=Infinity}){
+  const metadata=Object.values(item.groups||{}).flat();
+  const values=Object.entries(item.values||{}).slice(0,limit);
+  return <><strong className="component-name">{item.product.name}</strong><small>{item.product.designation} · {item.manufacturer}</small><dl className="component-properties">{values.map(([code,value])=>{
+    const meta=metadata.find(p=>p.code===code);
+    const unit=meta?.unit?.short_name;
+    return <div key={code}><dt>{meta?.name||code}</dt><dd>{Array.isArray(value)?value.map(display).join(', '):display(value)}{unit&&value!=null?' '+unit:''}</dd></div>;
+  })}</dl></>;
+}
