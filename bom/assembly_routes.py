@@ -28,6 +28,10 @@ def error(exc):
     status=exc.status if isinstance(exc,ClassifierError) else 404 if isinstance(exc,LookupError) else 409 if isinstance(exc,IntegrityError) else 400
     return jsonify(error='Конфликт данных' if isinstance(exc,IntegrityError) else str(exc)),status
 
+@bp.get('/units')
+def list_units():
+    return jsonify(units=[u.to_dict() for u in Unit.query.order_by(Unit.name).all()])
+
 def data():
     d=request.get_json(silent=True)
     if not isinstance(d,dict): raise ValueError('Ожидается JSON-объект')
