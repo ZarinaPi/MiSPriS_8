@@ -2,6 +2,9 @@ from flask import Blueprint, request, jsonify
 from sqlalchemy.orm import joinedload, selectinload
 from database import db
 from models.car_class import CarClass, Car
+from models.parameter import ClassParameter, ParameterGroup
+from models.enumeration import ClassEnum
+from api.assembly_metadata import EnumSubset
 
 class_bp = Blueprint('class', __name__)
 
@@ -41,36 +44,40 @@ def delete_class(id_class):
 
     new_parent_id = clazz.main_class
     cars_in_class = Car.query.filter_by(id_class=id_class).all()
+    children = list(clazz.children)
 
-    if new_parent_id is None:
-        if len(cars_in_class) > 0 or len(clazz.children) > 0:
-            return jsonify({
-                'error': 'Cannot delete root class that contains children or cars.'
-            }), 400
-        
+    if new_parent_id is None and (cars_in_class or children):
+        return jsonify({'error': 'Нельзя удалить корневой класс с дочерними классами или автомобилями.'}), 400
+
+    groups = ParameterGroup.query.filter_by(id_class=id_class).all()
+    group_ids = [g.id_group for g in groups]
+    if group_ids and ClassParameter.query.filter(
+        ClassParameter.id_group.in_(group_ids),
+        ClassParameter.id_class != id_class
+    ).first():
+        return jsonify({'error': 'Группы класса используются другими классами. Сначала измените их назначение.'}), 409
+
+    try:
+        # Keep existing children and cars, as in the original delete operation.
+        for child in children:
+            child.main_class = new_parent_id
+        for car in cars_in_class:
+            car.id_class = new_parent_id
+
+        # Remove only class-owned associations, not shared parameter definitions.
+        EnumSubset.query.filter_by(class_id=id_class).delete(synchronize_session=False)
+        ClassParameter.query.filter_by(id_class=id_class).delete(synchronize_session=False)
+        ClassEnum.query.filter_by(id_class=id_class).delete(synchronize_session=False)
+        ParameterGroup.query.filter_by(id_class=id_class).delete(synchronize_session=False)
+        db.session.flush()
+        db.session.expire(clazz)
         db.session.delete(clazz)
         db.session.commit()
         return jsonify({'status': 'deleted'}), 200
-
-    children = CarClass.query.filter_by(main_class=id_class).all()
-    for child in children:
-        child.main_class = new_parent_id
-
-    for car in cars_in_class:
-        car.id_class = new_parent_id
-        
-    db.session.flush()
-    db.session.delete(clazz)
-    
-    try:
-        db.session.commit()
-        return jsonify({
-            'status': 'deleted',
-            'message': f'Class deleted. {len(children)} children and {len(cars_in_class)} cars moved to parent ID {new_parent_id}.'
-        }), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Не удалось удалить класс: ' + str(e)}), 500
+
 
 @class_bp.route('/api/class/<int:id_class>/move', methods=['PUT'])
 def move_class(id_class):
