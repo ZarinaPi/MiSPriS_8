@@ -1,0 +1,15 @@
+python -m pip install -r classifier/requirements.txt
+python -m pip install -r bom/requirements.txt
+cd classifier
+python app.py
+
+python -m bom.app
+
+cd classifier/frontend
+npm ci
+npm run dev
+
+Роль	                Логин	    Пароль
+Администратор	        admin	    admin123
+Конструктор	            designer	designer123
+Менеджер по заказам	    manager	    manager123
